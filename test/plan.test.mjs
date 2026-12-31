@@ -21,7 +21,7 @@ xcode('apps/k/_to_delete/DD'); fill(`apps/k/_to_delete/DD/${X}/Build/Products/Re
 const M = 'Server-abcdefghijklmnopqrstuvwxyzab'; fill(`Library/Developer/Xcode/DerivedData/${M}/Build/Products`); text('apps/m/.mcp.json', JSON.stringify({ x: p(`Library/Developer/Xcode/DerivedData/${M}/Build/Products/srv`) }));
 text('apps/f/_old/x', 'mine'); text('apps/_worktree-leftovers-1/_to_delete/.env', 'S');
 xcode('apps/g/_to_delete/DerivedData'); bun('apps/h/_to_delete/cache');
-fill('.cache/uv/a'); fill('.npm/_cacache/a'); fill('Library/Caches/ms-playwright/chromium-1/a'); fill('Library/Caches/com.unknown.app/a'); fill('.android/avd/a'); fill('Library/Caches/JetBrains/WebStorm2026.2/LocalHistory');
+fill('.cache/uv/a'); fill('.npm/_cacache/a'); text('.npm/_cacache/index-v5/1', '{"key":"make-fetch-happen:request-cache:https://registry.npmjs.org/x"}'); fill('Library/Caches/ms-playwright/chromium-1/a'); fill('Library/Caches/com.unknown.app/a'); fill('.android/avd/a'); fill('Library/Caches/JetBrains/WebStorm2026.2/LocalHistory');
 fill('Library/Developer/Xcode/Archives/2026-10-01'); fill('Library/Application Support/MobileSync/Backup/abcd1234'); text('Downloads/app.dmg', Buffer.alloc(12e6, 1));
 xcode('Library/Developer/Xcode/DerivedData');
 const T = 'Tested-abcdefghijklmnopqrstuvwxyzab'; fill(`Library/Developer/Xcode/DerivedData/${T}/Logs/Test/r.xcresult`);
@@ -80,8 +80,9 @@ test('debris clean: a dry run erases nothing, the real run keeps to the plan', (
   const run = (...a) => execFileSync(process.execPath, [path.resolve('src/cli.mjs'), 'clean', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.match(run('--dry-run'), /Moved to the Trash[\s\S]*Dry run: nothing was erased/); assert.ok(exists('_to_delete/DerivedData'));
   assert.throws(() => run(), /--yes/); assert.ok(exists('_to_delete/DerivedData'));
-  assert.match(run('--yes'), /Kept _to_delete: .*could not move it to the Trash[\s\S]*Done/); assert.ok(!exists('_to_delete/DerivedData')); assert.ok(!exists('_to_delete/bun-install-cache')); assert.ok(exists('_to_delete'), 'the folder stays'); assert.ok(!exists('apps/idle/node_modules'));
-  for (const k of ['apps/a/_to_delete/notes.txt', 'apps/fresh/node_modules/a', 'apps/w/.worktrees/quiet', 'Downloads/app.dmg', '.android/avd/a', 'Library/Caches/ms-playwright/chromium-1/a']) assert.ok(exists(k), k); // the stand-in Trash moves nothing
+  assert.match(run('--yes'), /Done[\s\S]*Empty the Trash/); assert.ok(!exists('_to_delete/DerivedData')); assert.ok(!exists('_to_delete/bun-install-cache')); assert.ok(exists('_to_delete'), 'the folder stays'); assert.ok(!exists('apps/idle/node_modules'));
+  for (const k of ['apps/fresh/node_modules/a', 'apps/w/.worktrees/quiet', 'Downloads/app.dmg', '.android/avd/a', 'Library/Caches/ms-playwright/chromium-1/a']) assert.ok(exists(k), k); 
+  assert.ok(!exists('apps/a/_to_delete/notes.txt')); assert.ok(fs.readdirSync(p('.Trash')).some((n) => n.startsWith('notes.txt')), 'moved, not erased');
 });
 test('changes after the scan: finished builds, links and running tools keep things', async () => {
   text('apps/w/.git/info/exclude', 'dist\n'); const q = S.items.find((i) => i.path === p('apps/w/.worktrees/quiet')); text('apps/w/.worktrees/quiet/dist/app', 'x');

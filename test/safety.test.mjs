@@ -7,7 +7,7 @@ import { HOME, p, exists, fill, text, old, sh, setOpen, calls, project, age } fr
 fill('Library/Developer/CoreSimulator/Devices/U5/data/Containers/Bundle/Application/AAA/My.app');
 fill('Library/Developer/CoreSimulator/Devices/U6/data'); fs.writeFileSync(p('Library/Developer/CoreSimulator/Devices/U6/data/big'), Buffer.alloc(51e6, 1));
 for (const u of ['U1', 'U2', 'U3', 'U4']) fill(`Library/Developer/CoreSimulator/Devices/${u}/data`);
-fill('.npm/_npx/abc/node_modules/x'); text('.npm/_npx/abc/package.json', '{"dependencies":{"memory-server":"1"}}'); fill('.npm/_cacache/a'); fill('.yarn/berry/cache/a'); fill('Library/Caches/deno/location_data'); fill('Library/Caches/ms-playwright/chromium-1200/a'); fill('Library/Caches/ms-playwright/mcp-chrome-profile'); fill('.cache/pre-commit/a'); fill('.cache/uv/a'); fill('.cache/mystery/a'); fill('Library/Caches/Homebrew/downloads/a'); fill('.bun/install/cache/a');
+fill('.npm/_npx/abc/node_modules/x'); text('.npm/_npx/abc/package.json', '{"dependencies":{"memory-server":"1"}}'); fill('.npm/_cacache/a'); text('.npm/_cacache/index-v5/1', '{"key":"make-fetch-happen:request-cache:https://registry.npmjs.org/x"}'); fill('.yarn/berry/cache/a'); fill('Library/Caches/deno/location_data'); fill('Library/Caches/ms-playwright/chromium-1200/a'); fill('Library/Caches/ms-playwright/mcp-chrome-profile'); fill('.cache/pre-commit/a'); fill('.cache/uv/a'); fill('.cache/mystery/a'); fill('Library/Caches/Homebrew/downloads/a'); fill('.bun/install/cache/a');
 fill('Library/pnpm/store/v10/a'); fill('Library/pnpm/store/v3/a');
 fill('Library/Caches/com.unknown.app/a'); fill('Library/Caches/typescript/a'); fill('Library/Caches/CloudKit/a');
 fill('Library/Caches/JetBrains/WebStorm2026.2/LocalHistory'); fill('Library/Caches/Google/AndroidStudio2026.1/LocalHistory'); fill('Library/Caches/Google/Chrome/a');
@@ -126,9 +126,10 @@ test('automatic cleanup erases only recommended items', async () => {
   assert.match(calls('docker'), /^--host unix:\/\/\S+ builder prune --builder default -f --filter until=168h$/m); assert.ok(loadConfig().lastAuto);
 });
 test('the schedule turns on and off cleanly', async () => {
-  await autoOn({ every: 'week', at: 3, below: 50 }); assert.match(calls('launchctl'), /bootstrap gui/); const f = fs.readFileSync(p('Library/LaunchAgents/dev.debris.auto.plist'), 'utf8');
-  assert.match(f, /<key>Weekday<\/key>/); assert.match(f, /<integer>3<\/integer>/); assert.ok(exists('Library/Application Support/debris/app/src/cli.mjs')); assert.deepEqual(loadConfig().auto, { every: 'week', at: 3, below: 50 });
+  await autoOn({ every: 'week', at: 3, below: 0.001 }); assert.match(calls('launchctl'), /bootstrap gui/); const f = fs.readFileSync(p('Library/LaunchAgents/dev.debris.auto.plist'), 'utf8');
+  assert.match(f, /<key>Weekday<\/key>/); assert.match(f, /<integer>3<\/integer>/); assert.ok(exists('Library/Application Support/debris/app/src/cli.mjs')); assert.deepEqual(loadConfig().auto, { every: 'week', at: 3, below: 0.001 });
   assert.match(sh(process.execPath, [p('Library/Application Support/debris/app/src/cli.mjs'), 'auto', 'run']), /Nothing to do|Erased/);
   await autoOff(); assert.ok(!exists('Library/LaunchAgents/dev.debris.auto.plist')); assert.equal(loadConfig().auto, null); await assert.rejects(autoOn({ at: 99 }));
   assert.doesNotMatch(plist({ every: 'day', at: 1 }), /Weekday/);
 });
+test('the simulator system Xcode builds with is marked', async () => { await scan(); const a = get('Simulator system: iOS 27.1 (24B1)'), b = get('Simulator system: iOS 26.5 (23F7)'); assert.match(a.info, /needs this one to build/); assert.doesNotMatch(b.info, /needs this one/); assert.match(b.after, /builds can stop/); assert.equal(a.level, 'ask'); });

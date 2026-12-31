@@ -26,14 +26,16 @@ export function age(rel, days) {
 }
 
 process.env.HOME = HOME; process.env.DEBRIS_TEST = '1'; process.env.PATH = p('bin') + ':' + process.env.PATH;
+for (const k of Object.keys(process.env)) if (/^(p?npm_config_|PIP_|UV_|BUN_CONFIG|YARN_|GOPR|GONO)/i.test(k)) delete process.env[k]; // npm test and CI set these
 for (const k of ['ANDROID_HOME', 'ANDROID_SDK_ROOT', 'UV_LINK_MODE', 'UV_CACHE_DIR']) delete process.env[k];
 stub('lsof', `sed "s/^pSELF/p$PPID/" ${HOME}/open.txt`);
 stub('ps', `case "$*" in *lstart*) exec /bin/ps "$@";; *args*) cat ${HOME}/args.txt 2>/dev/null; exit 0;; *) cat ${HOME}/ps.txt 2>/dev/null; exit 0;; esac`);
 stub('crontab', 'exit 1'); stub('open', 'exit 0'); stub('osascript', 'exit 0'); stub('npm', 'exit 1'); stub('tmutil', 'exit 0'); stub('getconf', 'exit 1');
+stub('trash', `mkdir -p ${HOME}/.Trash && mv "$1" ${HOME}/.Trash/$(basename "$1").$$`); process.env.DEBRIS_TRASH = p('bin/trash');
 stub('launchctl', `echo "$*" >> ${HOME}/launchctl.log`);
 stub('uv', `[ "$2" = dir ] && echo ${HOME}/.cache/uv; echo "$*" >> ${HOME}/uv.log`);
 stub('pnpm', `[ "$2" = path ] && echo ${HOME}/Library/pnpm/store/v10; echo "$*" >> ${HOME}/pnpm.log`);
-stub('xcrun', `echo "$*" >> ${HOME}/xcrun.log; case "$*" in *devices*) cat ${HOME}/sims.json;; *"runtime list"*) echo '{}';; esac`);
+stub('xcrun', `echo "$*" >> ${HOME}/xcrun.log; case "$*" in *devices*) cat ${HOME}/sims.json;; *"match list"*) echo '{"iphoneos27.1":{"chosenRuntimeBuild":"24B1","sdkBuild":"24B1"}}';; *"runtime list"*) echo '{"A":{"identifier":"A","build":"24B1","sizeBytes":9000000000,"runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.iOS-27-1"},"B":{"identifier":"B","build":"23F7","sizeBytes":9000000000,"runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.iOS-26-5"}}';; esac`);
 stub('docker', `echo "$*" >> ${HOME}/docker.log
 [ "$1" = context ] && { cat ${HOME}/dockerhost.txt; exit; }
 [ "$1" = --host ] && shift 2

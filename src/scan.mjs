@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HOME, DAY, h, run, git, lst, isDir, ls, read, inside, tilde, ago, idleDays, fmt, parseSize, du, pool, live, refreshLive, usedBy, appRunning, loadConfig, full, plain, realOr, real, fold, same, mentions } from './system.mjs';
 import { LOOK, APP_DATA } from './look.mjs';
+import * as priv from './private.mjs';
 import { SAYS_DELETE, cacheKind, derivedKind } from './plan.mjs';
 
 export const CATS = [
@@ -77,6 +78,13 @@ function finish(it) {
   (it.checks ||= []).push('no program of yours has a file open in it');
 }
 const known = (cat, name, p, level, after, extra = {}) => { if (isDir(p)) return add({ cat, name, path: p, level, after, kind: 'contents', ...extra }); };
+// Private packages may not come back: such a cache asks first and is in neither cleanup.
+const PRIVATE = 'They download again only while you still have access.';
+async function packages(cat, name, p, why, after, extra) {
+  if (!isDir(p)) return;
+  const w = await why;
+  return known(cat, name, p, w ? 'ask' : 'safe', w ? PRIVATE : after, w ? { ...extra, never: true, info: w } : extra);
+}
 function outside(cat, name, p, level, after, extra) {
   if (!isDir(p)) return;
   const at = real(p); OUTSIDE_OK.add(at);
@@ -98,28 +106,29 @@ async function scanDev(auto) {
   }
   // Bun can link projects straight into its cache. Erasing it would break them.
   const linked = isDir(h('.bun/install/cache/links'));
-  known('dev', 'Bun download cache', h('.bun/install/cache'), linked ? 'ask' : 'safe', linked ? 'Some projects link into this cache. They break until you run "bun install" in each.' : again);
-  known('dev', 'npm download cache', h('.npm/_cacache'), 'safe', again);
-  known('dev', 'Yarn cache', h(C, 'Yarn'), 'safe', again);
-  known('dev', 'Yarn Berry cache', h('.yarn/berry/cache'), 'ask', 'Yarn 2 and newer run projects straight from this cache. They fail until you run "yarn install" in each.', { aggressive: 'erase' });
-  known('dev', 'pip cache', h(C, 'pip'), 'safe', again);
+  const bun = h('.bun/install/cache'), bunWhy = isDir(bun) && priv.bunCache(bun);
+  if (linked) known('dev', 'Bun download cache', bun, 'ask', 'Some projects link into this cache. They break until you run "bun install" in each.', { info: bunWhy || undefined }); else packages('dev', 'Bun download cache', bun, bunWhy, again);
+  packages('dev', 'npm download cache', h('.npm/_cacache'), priv.npmCache(h('.npm/_cacache')), again);
+  packages('dev', 'Yarn cache', h(C, 'Yarn'), priv.yarnCache(h(C, 'Yarn')), again);
+  known('dev', 'Yarn Berry cache', h('.yarn/berry/cache'), 'ask', 'Yarn 2 and newer run projects straight from this cache. They fail until you run "yarn install" in each.');
+  packages('dev', 'pip cache', h(C, 'pip'), 'pip does not keep a record of where these packages came from, so some may be private.', again);
   known('dev', 'Go build cache', h(C, 'go-build'), 'safe', 'The next Go build is slower once.');
-  known('dev', 'Go modules', h('go/pkg/mod'), 'safe', again, { chmod: true });
-  known('dev', 'Cargo downloads', h('.cargo/registry/cache'), 'safe', again);
-  known('dev', 'Cargo sources', h('.cargo/registry/src'), 'safe', 'Unpacked again on the next build.');
-  known('dev', 'Gradle caches', h('.gradle/caches'), 'safe', 'The next Android or Java build is slower once.');
+  packages('dev', 'Go modules', h('go/pkg/mod'), priv.goModules(h('go/pkg/mod')), again, { chmod: true });
+  packages('dev', 'Cargo downloads', h('.cargo/registry/cache'), priv.cargo(h('.cargo/registry/cache')), again);
+  packages('dev', 'Cargo sources', h('.cargo/registry/src'), priv.cargo(h('.cargo/registry/src')), 'Unpacked again on the next build.');
+  packages('dev', 'Gradle caches', h('.gradle/caches'), priv.gradleCache(h('.gradle/caches')), 'The next Android or Java build is slower once.');
   known('dev', 'Gradle versions', h('.gradle/wrapper/dists'), 'safe', again);
   known('dev', 'Maven repository', h('.m2/repository'), 'ask', again + ' Packages you built and installed only on this Mac are lost.');
-  known('dev', 'CocoaPods cache', h(C, 'CocoaPods'), 'safe', again);
+  packages('dev', 'CocoaPods cache', h(C, 'CocoaPods'), priv.cocoapods(h(C, 'CocoaPods')), again);
   // Only the browsers. Older Playwright MCP versions keep logged-in browser profiles next to them.
   const pw = (await ls(h(C, 'ms-playwright'))).filter((e) => e.isDirectory() && /^(chromium|firefox|webkit|ffmpeg)[\w-]*-\d+$/.test(e.name)).map((e) => h(C, 'ms-playwright', e.name));
   if (pw.length) add({ cat: 'dev', key: 'playwright', name: 'Playwright browsers', paths: pw, kind: 'rm', level: 'safe', redo: true, after: 'Browser tests fail until you run "npx playwright install".' });
   known('dev', 'Cypress', h(C, 'Cypress'), 'safe', 'Cypress tests fail until you run "npx cypress install".', { redo: true });
   known('dev', 'Puppeteer browsers', h('.cache/puppeteer'), 'safe', 'Scripts using Puppeteer fail until its browser is installed again.', { redo: true });
   known('dev', 'pre-commit hooks', h('.cache/pre-commit'), 'ask', 'The next commit is slower once. If a hook was ever interrupted, the only copy of your unstaged changes can be in here (files named patch...).');
-  known('dev', 'Zed npm cache', h(AS, 'Zed/node/cache'), 'safe', again);
+  packages('dev', 'Zed npm cache', h(AS, 'Zed/node/cache'), priv.npmCache(h(AS, 'Zed/node/cache/_cacache')), again);
   known('dev', 'Hugging Face models', h('.cache/huggingface'), 'ask', 'Models can take hours to download again, and some may no longer be available.');
-  known('dev', 'Google Cloud logs', h('.config/gcloud/logs'), 'safe', 'Old command logs only.', { redo: true });
+  known('dev', 'Google Cloud logs', h('.config/gcloud/logs'), 'safe', 'Old command logs only. They do not come back.', { never: true });
   const cc = (await run('getconf', ['DARWIN_USER_CACHE_DIR'], { timeout: 5000 })).out.trim();
   if (cc) outside('dev', 'Clang module cache', path.join(cc, 'clang/ModuleCache'), 'safe', 'The next Xcode build is slower once.');
   await Promise.all([uv(), pnpm()]);
@@ -132,16 +141,17 @@ async function uv() {
   if (!dir || !isDir(dir)) return;
   const sym = /symlink/.test((process.env.UV_LINK_MODE || '') + read(h('.config/uv/uv.toml')));
   if (sym) return S.notes.push('uv links your Python projects into its cache, so debris leaves that cache alone.');
-  const on = live.procs.some((p) => /^uvx?$/.test(p));
-  add({ cat: 'dev', name: 'uv cache', sizePath: dir, kind: 'cmd', cmd: 'uv', args: ['cache', 'clean'], env: { UV_LOCK_TIMEOUT: '30' }, level: on ? 'ask' : 'safe', info: on ? 'uv is running right now.' : 'Uses uv\'s own cleanup.', after: 'Python packages download again. Offline "uv run" scripts fail until then.' });
+  const on = live.procs.some((p) => /^uvx?$/.test(p)), why = await priv.uvCache(dir);
+  add({ cat: 'dev', name: 'uv cache', sizePath: dir, kind: 'cmd', cmd: 'uv', args: ['cache', 'clean'], env: { UV_LOCK_TIMEOUT: '30' }, level: on || why ? 'ask' : 'safe', never: !!why, info: on ? 'uv is running right now.' : why || 'Uses uv\'s own cleanup.', after: (why ? PRIVATE + ' ' : '') + 'Python packages download again. Offline "uv run" scripts fail until then.' });
 }
 async function pnpm() {
   if (!(await has('pnpm'))) return;
   const cur = (await run('pnpm', ['store', 'path'], { timeout: 20000 })).out.trim();
   if (!cur || !isDir(cur)) return;
-  add({ cat: 'dev', name: 'pnpm store: unused packages', sizePath: cur, kind: 'cmd', cmd: 'pnpm', args: ['store', 'prune'], level: 'safe', info: 'Uses pnpm\'s own cleanup. The size is the whole store, so expect less back.', after: 'Installed projects keep working. Later installs may download packages again.' });
+  const npmWhy = 'pnpm does not keep a record of where these packages came from, so some may be private.';
+  add({ cat: 'dev', name: 'pnpm store: unused packages', sizePath: cur, kind: 'cmd', cmd: 'pnpm', args: ['store', 'prune'], level: 'ask', never: true, info: npmWhy + ' ' + PRIVATE + ' Uses pnpm\'s own cleanup. The size is the whole store, so expect less back.', after: 'Installed projects keep working. Later installs may download packages again.' });
   for (const e of await ls(path.dirname(cur))) if (e.isDirectory() && /^v\d+$/.test(e.name) && path.join(path.dirname(cur), e.name) !== cur && inside(cur, HOME))
-    add({ cat: 'dev', name: `pnpm store of another pnpm version (${e.name})`, path: path.join(path.dirname(cur), e.name), kind: 'contents', level: 'ask', aggressive: 'erase', info: `Your pnpm uses ${path.basename(cur)}.`, after: 'A project pinned to another pnpm version may need this one, and downloads it again.' });
+    add({ cat: 'dev', name: `pnpm store of another pnpm version (${e.name})`, path: path.join(path.dirname(cur), e.name), kind: 'contents', level: 'ask', info: `Your pnpm uses ${path.basename(cur)}. ${npmWhy} ${PRIVATE}`, after: 'A project pinned to another pnpm version may need this one, and downloads it again.' });
 }
 // Old extension versions: only folders no profile uses, that the editor marked obsolete or replaced with another version.
 async function editors() {
@@ -185,7 +195,7 @@ async function scanXcode(auto) {
   const lv = xc ? 'ask' : 'safe', on = xc ? { info: 'Xcode is running. Quit it first.' } : {};
   for (const e of await ls(`${X}/Xcode/DerivedData`)) if (e.isDirectory()) {
     const p = `${X}/Xcode/DerivedData/${e.name}`, t = lst(p)?.mtimeMs || Date.now();
-    const by = referenced(p), odd = by ? `Used by ${by}. ` : await derivedKind(p) ? '' : 'Holds test results, an app package or something debris does not recognise. ';
+    const by = referenced(p), own = await priv.swiftPackages(p), odd = by ? `Used by ${by}. ` : own ? `${own} ${PRIVATE} ` : await derivedKind(p) ? '' : 'Holds test results, an app package or something debris does not recognise. ';
     add({ cat: 'xcode', name: `Xcode build data: ${e.name.replace(/-[a-z]{28}$/, '')}`, path: p, kind: 'rm', level: odd ? 'ask' : lv, never: !!odd, derived: true, info: `${odd}Last changed ${ago(t)}.`, after: 'The next build of this project is slower once. Saved test results of this project are lost.', ...(on.info && { info: `${on.info} ${odd}`.trim() }) });
   }
   for (const [n, d] of [['iOS', 'iOS DeviceSupport'], ['watchOS', 'watchOS DeviceSupport'], ['tvOS', 'tvOS DeviceSupport']]) for (const e of await ls(`${X}/Xcode/${d}`)) if (e.isDirectory())
@@ -212,11 +222,14 @@ async function scanXcode(auto) {
   }
   if (fresh.length) add({ cat: 'xcode', key: 'empty-simulators', name: `${fresh.length} empty simulator${fresh.length > 1 ? 's' : ''}`, sizePaths: fresh.map(simDir), kind: 'cmd', sims: fresh.map((d) => d.udid), empty: true, cmd: 'xcrun', args: ['simctl', 'delete', ...fresh.map((d) => d.udid)], level: 'ask',
     info: `No start date, no installed apps and under 50 MB each: ${fresh.map((d) => `${d.name} (${simOS(d)})`).join(', ')}.`, after: 'Removes these simulators. Xcode can create them again.' });
+  // Xcode refuses to build, even for a real device, without the system that belongs to its own SDK.
+  let build = null;
+  try { const m = JSON.parse((await run('xcrun', ['simctl', 'runtime', 'match', 'list', '-j'], { timeout: 60000 })).out), b = Object.values(m).flatMap((x) => [x.chosenRuntimeBuild, x.defaultBuild, x.sdkBuild]).filter(Boolean); if (b.length) build = new Set(b); } catch {}
   try {
     for (const [id, v] of Object.entries(JSON.parse((await run('xcrun', ['simctl', 'runtime', 'list', '-j'], { timeout: 60000 })).out))) if (v.deletable !== false && v.sizeBytes) {
       const using = devs.filter((d) => d.rt === v.runtimeIdentifier && !d.empty).length;
       add({ cat: 'xcode', name: `Simulator system: ${(v.runtimeIdentifier || v.platformIdentifier || 'unknown').split('.').pop().replace(/-/, ' ').replace(/-/g, '.')} (${v.build || v.version || id.slice(0, 6)})`, size: v.sizeBytes, kind: 'cmd', cmd: 'xcrun', args: ['simctl', 'runtime', 'delete', v.identifier || id], level: 'ask',
-        info: [v.lastUsedAt ? `Last used ${ago(Date.parse(v.lastUsedAt))}.` : '', using ? `${using} simulator${using > 1 ? 's' : ''} that may hold apps and data need${using > 1 ? '' : 's'} it.` : 'No simulator with data needs it.'].join(' ').trim(), after: 'Simulators on this version stop working until you download it again in Xcode.' });
+        info: [build?.has(v.build) ? 'Your Xcode needs this one to build apps, even for a real device.' : '', v.lastUsedAt ? `Last used ${ago(Date.parse(v.lastUsedAt))}.` : '', using ? `${using} simulator${using > 1 ? 's' : ''} that may hold apps and data need${using > 1 ? '' : 's'} it.` : 'No simulator with data needs it.'].join(' ').trim(), after: `Simulators on this version stop working until you download it again in Xcode.${build?.has(v.build) ? ' Builds stop working too.' : ' If it belongs to an Xcode you use, builds can stop working too, even for a real device.'}` });
     }
   } catch {}
 }
@@ -277,7 +290,7 @@ async function scanDocker(auto) {
 }
 
 // ───────────────────────── app caches and logs
-const CACHE_OK = /^(typescript|next-swc|swc-native.*|node-gyp|electron|electron-builder|com\.apple\.python|org\.swift\.swiftpm|mise|.*\.ShipIt)$/;
+const CACHE_OK = /^(typescript|next-swc|swc-native.*|node-gyp|electron|electron-builder|com\.apple\.python|mise|.*\.ShipIt)$/;
 const hasLocalHistory = async (p) => { for (const a of [p, ...(await ls(p)).filter((e) => e.isDirectory()).map((e) => path.join(p, e.name))]) if (isDir(path.join(a, 'LocalHistory'))) return true; return false; };
 async function oldFiles(base, days) {
   const out = []; let size = 0; const cutoff = Date.now() - days * DAY;
@@ -399,6 +412,7 @@ async function loadRefs() {
   for (const k of await list(h(L, 'Jupyter/kernels'))) text.push(['a Jupyter kernel', need(h(L, 'Jupyter/kernels', k.name, 'kernel.json'))]);
   // Commands you wrote yourself.
   for (const d of ['bin', '.local/bin']) for (const e of await list(h(d))) { const p = h(d, e.name), s = lst(p); if (s?.isFile() && s.size < 300000) text.push(['a command in ~/' + d, env(need(p))]); }
+  priv.useShell(text.filter(([w]) => w === 'your shell settings').map(([, t]) => t).join('\n'));
   const globals = [h('.bun/install/global/node_modules'), (await run('npm', ['root', '-g'], { timeout: 15000 })).out.trim(), h('.local/bin'), h('bin'), '/usr/local/bin', '/opt/homebrew/bin', '/usr/local/lib/node_modules', '/opt/homebrew/lib/node_modules', h('.config/yarn/link'), h('.config/yarn/global/node_modules')].filter(Boolean);
   for (const e of await list(h('.nvm/versions/node'))) globals.push(h('.nvm/versions/node', e.name, 'lib/node_modules'));
   for (const e of await list(h(L, 'pnpm/global'))) globals.push(h(L, 'pnpm/global', e.name, 'node_modules'));
@@ -494,6 +508,8 @@ async function scanProjects(auto) {
       if (!ask && f.name.endsWith('venv') && !upHas(f.d, f.owner, PY_SPECS)) ask = 'No list of Python packages found, so it may not be possible to rebuild.';
       if (!ask && f.name === '.gradle' && gradleHome(f.p)) ask = 'This is a Gradle home folder. It may hold passwords and settings.';
       if (!ask && ['build', 'target'].includes(f.name)) ask = 'May hold finished programs or release files.';
+      const own = !ask && await priv.projectPackages(f.name, f.d, f.owner);
+      if (own) ask = `${own} ${PRIVATE}`;
       const ref = referenced(f.owner);
       if (!ask && ref) ask = `This project is used by ${ref}.`;
       const nested = await nestedRepo(f.p);
@@ -542,7 +558,12 @@ async function scanWorktrees(repo, linkedTo) {
     const left = await ignoredLeftovers(dir); if (!left.ok) continue;
     const busy = await projectBusy(dir), ref = referenced(dir), n = left.save.length, idle = idleDays(await lastUseOf(dir));
     // Aggressive takes a worktree only when it is quiet, nothing points to it, its commits are on a named branch, and no finished programs would go.
-    const bare = left.lose.some((f) => { const b = path.basename(f), d = path.dirname(path.join(dir, f)); return b.endsWith('venv') ? !upHas(d, dir, PY_SPECS) : b === 'node_modules' ? !upHas(d, dir, NODE_LOCKS) : b === 'Pods' ? !lst(path.join(d, 'Podfile.lock')) : b === '.gradle' && gradleHome(path.join(dir, f)); });
+    let bare = false;
+    for (const f of left.lose) {
+      const b = path.basename(f), d = path.dirname(path.join(dir, f));
+      if (b.endsWith('venv') ? !upHas(d, dir, PY_SPECS) : b === 'node_modules' ? !upHas(d, dir, NODE_LOCKS) : b === 'Pods' ? !lst(path.join(d, 'Podfile.lock')) : b === '.gradle' && gradleHome(path.join(dir, f))) bare = true;
+      else if (!bare && await priv.projectPackages(b, d, dir)) bare = true;
+    }
     const done = !busy && !bare && !linkedTo.some((l) => inside(l, dir)) && !ref && !blind && s.br && idle >= S.config.idleDays && !left.lose.some((f) => /(^|\/)(build|target|dist|out)\/$/.test(f));
     await add({ cat: 'wt', name: short(dir) === path.basename(dir) ? `${path.basename(repo)} › ${path.basename(dir)}` : short(dir), path: dir, repo, lose: left.lose, copied: left.save.map((f) => path.join(dir, f)), kind: 'worktree', level: 'ask', aggressive: done ? 'erase' : undefined, inUse: !!usedBy(dir), checks: ['no uncommitted changes or untracked files', 'no other git repository inside', s.br ? 'its commits are on a branch that stays' : 'its commits are on another branch or tag', 'git does not mark it as locked'],
       info: [ref ? `Used by ${ref}.` : '', busy || `No changes seen for ${idle} days.`, s.br ? `Branch ${s.br} stays${s.n ? `, with ${s.n} unpushed commit${s.n > 1 ? 's' : ''}` : ''}.` : 'Its commits stay in the repo.', left.lose.length ? `Not copied, so these are lost: ${left.lose.join(' ')}${left.lose.some((f) => /(^|\/)(build|target|dist|out)\/$/.test(f)) ? ' (build folders may hold finished programs)' : ''}` : ''].filter(Boolean).join(' '),

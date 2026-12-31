@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { run } from './system.mjs';
+import { bunCache, npmCache, swiftPackages } from './private.mjs';
 import { S } from './scan.mjs';
 
 // The names people and AI agents use for "you can delete this". "_old" is not one of them.
@@ -33,7 +34,7 @@ export function plan(aggressive = false, items = S.items) {
 
 // ── Folders that hold nothing but a cache. Recognised by what is inside, never by the name alone.
 const names = (p) => fs.readdirSync(p, { withFileTypes: true }).filter((e) => e.name !== '.DS_Store');
-const VERSION = /@@@\d+$/;
+const VERSION = /@@@\d+(_patch_hash=\w+)?$/;
 // Bun: "react@19.0.0@@@1", "@types/node@22.0.0@@@1", "react/" with links to versions, and "*.npm" lists.
 function bunFolder(p) { return names(p).every((e) => (e.isDirectory() ? VERSION.test(e.name) : e.isSymbolicLink())); }
 function isBun(p) {
@@ -71,12 +72,16 @@ async function clean(p) {
   return r.code === 0 && !r.cut && !r.out.trim();
 }
 // What kind of cache a folder is, or null when anything about it is unexpected.
+async function swiftInside(p) { for (const e of names(p)) if (e.isDirectory()) { const w = await swiftPackages(path.join(p, e.name)); if (w) return w; } return null; }
 export async function cacheKind(p) {
   try {
     if (!fs.lstatSync(p).isDirectory()) return null;
     const kind = KINDS.find(([, is]) => { try { return is(p); } catch { return false; } });
-    if (!kind || !(await clean(p))) return null;
+    if (!kind) return null;
+    if (kind[1] === isDerivedData && !(await clean(p))) return null; // published packages may well contain a document or an app
     if (kind[1] === isDerivedData) { const r = await run('find', [p, '-path', '*/Build/Products/Release*/*.app', '-prune', '-print']); if (r.code !== 0 || r.out.trim()) return null; } // a finished app someone may have kept
+    // Private packages may not download again, so they go to the Trash with the rest.
+    if (kind[1] === isBun ? await bunCache(p) : kind[1] === isNpm ? await npmCache(p) : await swiftInside(p)) return null;
     return kind[0];
   } catch { return null; }
 }

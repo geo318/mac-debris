@@ -27,6 +27,8 @@ You do not have to look inside anything. Press **Clean up**, or run `debris clea
 
 What is left alone can still be erased row by row.
 
+Packages from a private registry or repository download again only while you have access. So a package cache or a project is in a cleanup only when debris can read where every package came from and knows each place as public. Otherwise it is left alone, and the row says why. The pip cache, pnpm stores and projects installed with pnpm 11 do not record this, so they are always left alone. It cannot tell apart public and private packages on npmjs.com when you are signed in on this Mac, or Swift packages with an https address on github.com.
+
 Moving to the Trash frees space only when you empty it. The old place of everything is in `~/Library/Logs/debris.log`. If iCloud syncs Desktop and Documents, its Trash empties itself after 30 days.
 
 ```

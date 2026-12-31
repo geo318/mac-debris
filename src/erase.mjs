@@ -39,11 +39,13 @@ async function guarded(paths, fn) {
   for (const p of paths) { const no = guard(p); if (!no) ok.push(p); else if (no !== 'already gone') return no; }
   return ok.length ? fn(ok) : null;
 }
+// The tests replace the tools, so that they never touch the real Trash.
+const TRASH = (process.env.DEBRIS_TEST && process.env.DEBRIS_TRASH) || '/usr/bin/trash';
 async function toTrash(paths) {
   for (const p of paths) {
     if (lst(p)?.dev !== lst(HOME).dev) return 'it is on another disk, where the Trash may erase at once, so it was kept';
-    let r = await run('/usr/bin/trash', [p], { timeout: 300000 });
-    if (r.code === 127) r = await run('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)', '-e', 'end run', '--', p], { timeout: 300000 });
+    let r = await run(TRASH, [p], { timeout: 300000 });
+    if (r.code === 127 && TRASH === '/usr/bin/trash') r = await run('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)', '-e', 'end run', '--', p], { timeout: 300000 });
     if (r.code !== 0) return 'could not move it to the Trash: ' + firstLine(r.err);
     if (lst(p)) return 'macOS did not move it to the Trash, so it was kept'; // the tool can report success without moving
   }
