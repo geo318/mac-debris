@@ -1,6 +1,6 @@
 {
   "name": "mac-debris",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Find what fills your Mac's disk and erase it with a click. A full-screen terminal app for developers, with safe recommendations and automatic cleanup.",
   "type": "module",
   "bin": { "debris": "src/cli.mjs" },

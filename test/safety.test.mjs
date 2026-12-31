@@ -133,3 +133,7 @@ test('the schedule turns on and off cleanly', async () => {
   assert.doesNotMatch(plist({ every: 'day', at: 1 }), /Weekday/);
 });
 test('the simulator system Xcode builds with is marked', async () => { await scan(); const a = get('Simulator system: iOS 27.1 (24B1)'), b = get('Simulator system: iOS 26.5 (23F7)'); assert.match(a.info, /needs this one to build/); assert.doesNotMatch(b.info, /needs this one/); assert.match(b.after, /builds can stop/); assert.equal(a.level, 'ask'); });
+test('a row that turns yellow under an open popup is not confirmed', async () => {
+  const { agreed } = await import('../src/ui.mjs'); const a = { level: 'ask' }, b = { level: 'safe' }, c = { ...get('Simulator system: iOS 27.1 (24B1)'), level: 'safe' }, l = [a, b, c], yellow = new Set(l.filter((i) => i.level === 'ask')); c.level = 'ask';
+  const r = agreed(l, yellow); assert.deepEqual([r.seen, r.rest, r.green], [[a], [b, c], [b]]); assert.match(await erase(c), /needs your confirmation/);
+});

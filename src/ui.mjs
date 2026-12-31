@@ -5,6 +5,8 @@ import { erase, log, explain } from './erase.mjs';
 import { plan } from './plan.mjs';
 import { autoOn, autoOff, describe, rules, NEVER } from './auto.mjs';
 
+// Yes covers the yellow rows that were yellow when the popup opened. A row that turned yellow later is not confirmed, so erase() keeps it.
+export const agreed = (list, yellow) => ({ seen: list.filter((i) => yellow.has(i)), rest: list.filter((i) => !yellow.has(i)), green: list.filter((i) => !yellow.has(i) && i.level !== 'ask') });
 export function startUI({ dry, roots }) {
   const queue = []; let working = null, freed = 0, disk = { total: 0, free: 0 }, toast = null;
   const say = (text, color = 'green') => { toast = { text, color, until: Date.now() + 6000 }; dirty = true; };
@@ -59,7 +61,7 @@ export function startUI({ dry, roots }) {
   }
   const over = (x, y, w) => hover.x >= x && hover.x < x + w && hover.y === y;
   const hit = (x, y, w, id, fn) => hits.push({ x, y, w, id, fn });
-  function button(x, y, label, color, id, fn) { const s = ` ${label} `; put(x, y, s, 'dark', over(x, y, s.length) ? 'text' : color, true); hit(x, y, s.length, id, fn); return s.length; }
+  function button(x, y, label, color, id, fn) { const s = ` ${label} `; if (!fn) { put(x, y, s, 'dim', 'side'); return s.length; } put(x, y, s, 'dark', over(x, y, s.length) ? 'text' : color, true); hit(x, y, s.length, id, fn); return s.length; }
   function wrap(s, w) {
     const out = []; let l = '';
     for (let word of clean(s).split(' ')) {
@@ -108,7 +110,7 @@ export function startUI({ dry, roots }) {
   function requestErase(list, ask = false) {
     list = list.filter((i) => (i.state === 'ready' || i.state === 'failed') && i.level !== 'look');
     if (!list.length) return;
-    if (ask || list.length > 1 || list[0].level === 'ask') open({ type: 'erase', list }); else enqueue(list);
+    if (ask || list.length > 1 || list[0].level === 'ask') open({ type: 'erase', list, yellow: new Set(list.filter((i) => i.level === 'ask')) }); else enqueue(list);
     dirty = true;
   }
   const act = () => { const s = selected(), i = at(); if (s.length) requestErase(s, true); else if (i?.level === 'look') reveal(); else if (i) requestErase([i]); };
@@ -222,7 +224,12 @@ export function startUI({ dry, roots }) {
     body.forEach(([t, c], i) => put(x + 3, y + 2 + i, t, c, 'side'));
     let bx = x + 3; for (const [label, color, id, fn] of buttons) bx += button(bx, y + n - 2, label, color, id, fn) + 2;
   }
-  function answer(yes, trash = false) { if (yes && !ready()) return; const m = modal; modal = null; if (yes) enqueue(m.list, { confirmed: true, trash }); }
+  // Erasing stays off until every yellow row of the list has been on the screen.
+  const unread = () => modal?.type === 'erase' && modal.list.length > 1 && (modal.seen || 0) < (modal.mustSee ?? Infinity);
+  const greenOnes = () => agreed(modal.list, modal.yellow).green;
+  function scrollErase(n) { if (modal?.type === 'erase') { modal.off = Math.max(0, Math.min((modal.off || 0) + n, modal.max || 0, unread() ? modal.seen || 0 : Infinity)); dirty = true; } }
+  function answerGreen() { if (!ready() || !greenOnes().length) return; const l = greenOnes(); modal = null; enqueue(l); }
+  function answer(yes, trash = false) { if (yes && (!ready() || unread())) return; const m = modal; modal = null; if (yes) { const { seen, rest } = agreed(m.list, m.yellow); enqueue(seen, { confirmed: true, trash }); enqueue(rest, { trash }); } }
   // The whole cleanup in one popup. The list is fixed when it opens, so what you read is what goes.
   function openClean(aggressive) { if (S.scanning || working || queue.length) return; const list = plan(aggressive); if (list.length) open({ type: 'clean', aggressive, list }); else say('Nothing to clean up.'); }
   function answerClean() { if (!ready()) return; const { list } = modal; modal = null; for (const how of ['erase', 'trash']) for (const ask of [false, true]) enqueue(list.filter((p) => p.how === how && (p.it.level === 'ask') === ask).map((p) => p.it), { confirmed: ask, trash: how === 'trash' }); }
@@ -238,18 +245,30 @@ export function startUI({ dry, roots }) {
     popup(`${aggressive ? 'Aggressive cleanup' : 'Clean up'}: up to ${fmt(sum(list.map((p) => p.it)))}`, lines, [[dry ? 'Clean, dry run (y)' : 'Clean up (y)', aggressive ? 'red' : 'green', 'yes', answerClean], ['See the items', 'blue', 'see', tickClean], ['Not now (esc)', 'dim', 'no', () => { modal = null; }]]);
   }
   function drawErase() {
-    const l = modal.list, ask = l.filter((i) => i.level === 'ask'), lines = []; // shadows the list lines on purpose
+    const l = modal.list, ask = l.filter((i) => modal.yellow.has(i)), others = l.filter((i) => !modal.yellow.has(i)), lines = []; // shadows the list lines on purpose
     if (l.length === 1) { const i = l[0]; lines.push([where(i), 'teal']); if (i.info) lines.push([i.info, 'yellow']); if (i.after) lines.push([i.after, 'text']); lines.push(['Close this and press e to see every folder that goes.', 'dim']); }
     else {
-      if (ask.length > H - 18) return popup('Too many yellow items at once', [[`${ask.length} of the ticked items need a look first, more than fit here. Untick some, so you can see every one before erasing.`, 'yellow']], [['Close (esc)', 'green', 'no', () => answer(false)]]);
-      const show = [...ask, ...l.filter((i) => i.level !== 'ask')], room = Math.max(4, H - 16);
-      for (const i of show.slice(0, room)) lines.push([`${LV[i.level][0]} ${cut(i.name, 46)}  ${fmt(i.size)}${i.inUse ? '  IN USE' : ''}`, LV[i.level][1]]);
-      if (show.length > room) lines.push([`and ${show.length - room} more`, 'dim']);
+      const wide = Math.min(76, W - 6) - 6, all = [], room = modal.room = Math.max(4, H - 14);
+      let text = '';
+      for (const i of [...ask, ...others]) {
+        all.push([cut(`${LV[i.level][0]} ${cut(i.name, 42)}  ${fmt(i.size)}${i.inUse ? '  IN USE' : ''}`, wide), LV[i.level][1]]);
+        if (!modal.yellow.has(i)) continue;
+        const why = wrap(i.info || '', wide - 2).filter(Boolean); all.push(...why.map((t) => [`  ${t}`, 'dim'])); text += `${i.name}\n${why.join('\n')}\n`;
+      }
+      const must = ask.length ? all.length - others.length : 0;
+      if (text !== modal.text || room !== modal.shown) Object.assign(modal, { text, shown: room, seen: 0, mustSee: must, at: Date.now() }); // it reads differently now, so start again
+      modal.max = Math.max(0, all.length - room); const was = unread(), off = modal.off = Math.min(modal.off || 0, modal.max, was ? modal.seen : Infinity);
+      if (off <= modal.seen) modal.seen = Math.max(modal.seen, off + room);
+      if (was && !unread() && modal.mustSee > room) modal.at = Date.now(); // the last yellow row only just appeared
+      lines.push(...all.slice(off, off + room));
+      if (modal.max) lines.push([off < modal.max ? `↓ ${all.length - off - room} more lines. Press space to scroll.${unread() ? ' You can erase after the last yellow one.' : ''}` : '↑ This is the end of the list.', 'blue']);
       if (ask.length) lines.push([`${ask.length} yellow item${ask.length > 1 ? 's are' : ' is'} in use, personal or hard to replace. Untick any you are unsure of.`, 'yellow']);
     }
-    popup(l.length === 1 ? `Erase ${cut(l[0].name, 44)} (${fmt(l[0].size)})?` : `Erase ${l.length} items (${fmt(sum(l))})?`, lines, [
-      ...(l.length === 1 && l[0].trash ? [['Move to Trash (t)', 'yellow', 'trash', () => answer(true, true)]] : []),
-      [dry ? 'Erase, dry run (y)' : 'Erase for good (y)', 'red', 'yes', () => answer(true)], ['Keep (esc)', 'green', 'no', () => answer(false)]]);
+    const red = [dry ? 'Erase, dry run (y)' : 'Erase for good (y)', unread() ? 'dim' : 'red', 'yes', unread() ? null : () => answer(true)], keep = ['Keep (esc)', 'green', 'no', () => answer(false)];
+    // Every button keeps its place while the list scrolls, so repeated clicks never land on another one.
+    popup(l.length === 1 ? `Erase ${cut(l[0].name, 44)} (${fmt(l[0].size)})?` : `Erase ${l.length} items (${fmt(sum(l))})?`, lines, l.length === 1
+      ? [...(l[0].trash ? [['Move to Trash (t)', 'yellow', 'trash', () => answer(true, true)]] : []), red, keep]
+      : [...(modal.max ? [['Scroll', 'blue', 'more', () => scrollErase(modal.room)]] : []), ...(ask.length && others.length ? [['Green only (g)', 'green', 'green', answerGreen]] : []), red, keep]);
   }
   function openAuto() { open({ type: 'auto' }); }
   async function setAuto(opt) {
@@ -290,10 +309,16 @@ export function startUI({ dry, roots }) {
   function key(k) {
     lastInput = Date.now(); touched = true;
     if (k === '\x03') return quit();
+    if ((W < 76 || H < 22) && !['q', '\x1b'].includes(k)) return; // nothing is on the screen, so nothing can be confirmed
     if (modal) {
       if (k === '\x1b' || k === 'n' || k === 'q') modal = null;
       else if (modal.type === 'clean' && /^y$/i.test(k)) answerClean();
-      else if (modal.type === 'erase' && /^y$/i.test(k) && !(modal.list.filter((i) => i.level === 'ask').length > H - 18)) answer(true);
+      else if (modal.type === 'erase' && /^y$/i.test(k)) answer(true);
+      else if (modal.type === 'erase' && k === 'g' && modal.list.some((i) => i.level === 'ask') && modal.list.length > 1) answerGreen();
+      else if (['\x1b[B', '\x1bOB', 'j'].includes(k)) scrollErase(1);
+      else if (['\x1b[A', '\x1bOA', 'k'].includes(k)) scrollErase(-1);
+      else if (k === ' ' || k === '\x1b[6~') scrollErase(modal.room || 1);
+      else if (k === '\x1b[5~') scrollErase(-(modal.room || 1));
       else if (modal.type === 'erase' && k === 't' && modal.list.length === 1 && modal.list[0].trash) answer(true, true);
       return;
     }
@@ -322,7 +347,7 @@ export function startUI({ dry, roots }) {
   }
   function mouse(b, x, y, up) {
     lastInput = Date.now(); hover = { x, y };
-    if (b & 64) { touched = true; if (!modal) cur = Math.max(0, Math.min(lines.length - 1, cur + (b & 1 ? 3 : -3))); return; }
+    if (b & 64) { touched = true; if (modal) scrollErase(b & 1 ? 3 : -3); else cur = Math.max(0, Math.min(lines.length - 1, cur + (b & 1 ? 3 : -3))); return; }
     if (b & 32 || (b & 3) !== 0) return;
     touched = true;
     const z = [...hits].reverse().find((q) => x >= q.x && x < q.x + q.w && y === q.y);
