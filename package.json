@@ -1,0 +1,16 @@
+{
+  "name": "mac-debris",
+  "version": "0.3.1",
+  "description": "Find what fills your Mac's disk and erase it with a click. A full-screen terminal app for developers, with safe recommendations and automatic cleanup.",
+  "type": "module",
+  "bin": { "debris": "src/cli.mjs" },
+  "files": ["src"],
+  "os": ["darwin"],
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test test/*.test.mjs", "prepublishOnly": "npm test" },
+  "keywords": ["macos", "disk", "cleanup", "cache", "node_modules", "xcode", "docker", "terminal", "tui", "cli"],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/geo318/mac-debris.git" },
+  "homepage": "https://github.com/geo318/mac-debris#readme",
+  "bugs": "https://github.com/geo318/mac-debris/issues"
+}
