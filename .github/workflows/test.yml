@@ -17,3 +17,25 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+  # A real cleanup on a throwaway Mac: unknown files must land in the Trash, unchanged.
+  real-cleanup:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Clean up for real
+        run: |
+          sw_vers
+          mkdir -p ~/_to_delete/my-notes
+          head -c 20000000 /dev/urandom > ~/_to_delete/my-notes/file.bin
+          shasum ~/_to_delete/my-notes/file.bin | cut -d' ' -f1 > "$RUNNER_TEMP/sum"
+          node src/cli.mjs clean --dry-run
+          test -e ~/_to_delete/my-notes/file.bin
+          node src/cli.mjs clean --yes
+          cat ~/Library/Logs/debris.log
+          test ! -e ~/_to_delete/my-notes/file.bin
+          file="$(find ~/.Trash -name file.bin | head -1)"
+          echo "In the Trash: $file"
+          test "$(shasum "$file" | cut -d' ' -f1)" = "$(cat "$RUNNER_TEMP/sum")"
